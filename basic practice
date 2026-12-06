@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BASIC 学習実行機</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+      background: #f4f5f7;
+      color: #222;
+      margin: 0;
+      padding: 16px;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.2rem;
+      margin: 0 0 12px;
+    }
+    .samples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    button {
+      padding: 8px 12px;
+      border: 1px solid #bbb;
+      border-radius: 6px;
+      background: #fff;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    button.run {
+      background: #222;
+      color: #fff;
+      border-color: #222;
+      font-weight: bold;
+    }
+    textarea {
+      width: 100%;
+      height: 200px;
+      box-sizing: border-box;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 14px;
+      padding: 10px;
+      border: 1px solid #bbb;
+      border-radius: 6px;
+      background: #fff;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .screen {
+      background: #14171a;
+      color: #e6edf3;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 14px;
+      padding: 12px;
+      border-radius: 6px;
+      min-height: 160px;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>BASIC 学習実行機</h1>
+
+    <div class="samples">
+      <button type="button" onclick="loadSample('hello')">例題1: 表示と繰り返し</button>
+      <button type="button" onclick="loadSample('count')">例題2: カウントとIF分岐</button>
+      <button type="button" onclick="loadSample('forloop')">例題3: FOR〜NEXT</button>
+      <button type="button" onclick="loadSample('input')">例題4: INPUT入力</button>
+    </div>
+
+    <textarea id="code" spellcheck="false">10 PRINT "HELLO BASIC!"
+20 LET X = 1
+30 PRINT "X = "; X
+40 LET X = X + 1
+50 IF X <= 5 THEN GOTO 30
+60 PRINT "OWARI"
+70 END</textarea>
+
+    <div class="controls">
+      <button type="button" class="run" onclick="runBasic()">実行（RUN）</button>
+      <button type="button" onclick="clearScreen()">画面クリア</button>
+    </div>
+
+    <div id="screen" class="screen"></div>
+  </div>
+
+  <script>
+    const SAMPLES = {
+      hello: `10 PRINT "HELLO BASIC!"
+20 PRINT "X1 NO OMOIDE"
+30 END`,
+      count: `10 LET X = 1
+20 PRINT "X = "; X
+30 LET X = X + 1
+40 IF X <= 5 THEN GOTO 20
+50 PRINT "KANRYO"
+60 END`,
+      forloop: `10 FOR I = 1 TO 5
+20 PRINT "LOOP "; I
+30 NEXT I
+40 PRINT "END LOOP"
+50 END`,
+      input: `10 INPUT "SUKI NA KAZU WA? ", N
+20 PRINT "NYURYOKU WA "; N
+30 IF N >= 10 THEN PRINT "10 IJYOU DESU"
+40 END`
+    };
+
+    function loadSample(key) {
+      document.getElementById("code").value = SAMPLES[key] || "";
+    }
+
+    function clearScreen() {
+      document.getElementById("screen").textContent = "";
+    }
+
+    function printLine(text) {
+      const el = document.getElementById("screen");
+      el.textContent += text + "\n";
+    }
+
+    function evalExpr(expr, vars) {
+      const trimmed = expr.trim();
+      if (/^".*"$/.test(trimmed)) {
+        return trimmed.slice(1, -1);
+      }
+      let jsExpr = trimmed.replace(/\b([A-Z][A-Z0-9_]*)\b/gi, (m) => {
+        const key = m.toUpperCase();
+        if (key in vars) {
+          return typeof vars[key] === "string" ? JSON.stringify(vars[key]) : vars[key];
+        }
+        return 0;
+      });
+      jsExpr = jsExpr.replace(/(?<![<>!])=(?!=)/g, "===");
+      return Function(`"use strict"; return (${jsExpr});`)();
+    }
+
+    function evalCondition(cond, vars) {
+      let jsCond = cond.trim()
+        .replace(/<>/g, "!==")
+        .replace(/(?<![<>!])=(?!=)/g, "===")
+        .replace(/\bAND\b/gi, "&&")
+        .replace(/\bOR\b/gi, "||")
+        .replace(/\b([A-Z][A-Z0-9_]*)\b/gi, (m) => {
+          const key = m.toUpperCase();
+          if (["AND", "OR", "NOT", "THEN", "GOTO"].includes(key)) return key;
+          if (key in vars) {
+            return typeof vars[key] === "string" ? JSON.stringify(vars[key]) : vars[key];
+          }
+          return 0;
+        });
+      return Boolean(Function(`"use strict"; return (${jsCond});`)());
+    }
+
+    function splitPrintItems(str) {
+      const items = [];
+      let cur = "";
+      let inStr = false;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === '"') inStr = !inStr;
+        if (!inStr && (ch === ";" || ch === ",")) {
+          items.push({ value: cur, sep: ch });
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur.trim() !== "" || items.length === 0) {
+        items.push({ value: cur, sep: "" });
+      }
+      return items;
+    }
+
+    function runBasic() {
+      clearScreen();
+      const rawLines = document.getElementById("code").value.split(/\r?\n/);
+      const program = [];
+
+      for (const raw of rawLines) {
+        const line = raw.trim();
+        if (!line) continue;
+        const match = line.match(/^(\d+)\s+(.*)$/);
+        if (!match) {
+          printLine("構文エラー（行番号が必要です）: " + line);
+          return;
+        }
+        program.push({ num: Number(match[1]), body: match[2].trim() });
+      }
+
+      program.sort((a, b) => a.num - b.num);
+      const lineIndexByNum = new Map();
+      program.forEach((item, idx) => lineIndexByNum.set(item.num, idx));
+
+      const vars = {};
+      const forStack = [];
+      let pc = 0;
+      let steps = 0;
+      const MAX_STEPS = 2000;
+
+      try {
+        while (pc < program.length) {
+          if (++steps > MAX_STEPS) {
+            printLine("エラー: ループ回数が上限（2000回）に達しました。");
+            return;
+          }
+
+          const { num, body } = program[pc];
+          const upper = body.toUpperCase();
+
+          if (upper === "END") {
+            printLine("--- PROGRAM END ---");
+            return;
+          }
+
+          if (/^REM\b/i.test(body)) {
+            pc++;
+            continue;
+          }
+
+          if (/^GOTO\s+(\d+)/i.test(body)) {
+            const target = Number(body.match(/^GOTO\s+(\d+)/i)[1]);
+            if (!lineIndexByNum.has(target)) {
+              printLine(`行 ${num} エラー: GOTO先 ${target} が見つかりません。`);
+              return;
+            }
+            pc = lineIndexByNum.get(target);
+            continue;
+          }
+
+          if (/^IF\s+(.+?)\s+THEN\s+(.+)$/i.test(body)) {
+            const m = body.match(/^IF\s+(.+?)\s+THEN\s+(.+)$/i);
+            if (evalCondition(m[1], vars)) {
+              const thenPart = m[2].trim();
+              if (/^\d+$/.test(thenPart)) {
+                const target = Number(thenPart);
+                if (!lineIndexByNum.has(target)) {
+                  printLine(`行 ${num} エラー: 行番号 ${target} が見つかりません。`);
+                  return;
+                }
+                pc = lineIndexByNum.get(target);
+                continue;
+              } else if (/^GOTO\s+(\d+)$/i.test(thenPart)) {
+                const target = Number(thenPart.match(/^GOTO\s+(\d+)$/i)[1]);
+                pc = lineIndexByNum.get(target);
+                continue;
+              } else {
+                const val = evalExpr(thenPart.replace(/^PRINT\s+/i, ""), vars);
+                printLine(String(val));
+              }
+            }
+            pc++;
+            continue;
+          }
+
+          if (/^FOR\s+([A-Z][A-Z0-9_]*)\s*=\s*(.+?)\s+TO\s+(.+?)(?:\s+STEP\s+(.+))?$/i.test(body)) {
+            const m = body.match(/^FOR\s+([A-Z][A-Z0-9_]*)\s*=\s*(.+?)\s+TO\s+(.+?)(?:\s+STEP\s+(.+))?$/i);
+            const varName = m[1].toUpperCase();
+            const startVal = Number(evalExpr(m[2], vars));
+            const endVal = Number(evalExpr(m[3], vars));
+            const stepVal = m[4] ? Number(evalExpr(m[4], vars)) : 1;
+            vars[varName] = startVal;
+            forStack.push({ varName, endVal, stepVal, loopPc: pc + 1 });
+            pc++;
+            continue;
+          }
+
+          if (/^NEXT(?:\s+([A-Z][A-Z0-9_]*))?$/i.test(body)) {
+            if (forStack.length === 0) {
+              printLine(`行 ${num} エラー: 対応する FOR がありません。`);
+              return;
+            }
+            const top = forStack[forStack.length - 1];
+            vars[top.varName] = Number(vars[top.varName]) + top.stepVal;
+            const cond = top.stepVal >= 0
+              ? vars[top.varName] <= top.endVal
+              : vars[top.varName] >= top.endVal;
+            if (cond) {
+              pc = top.loopPc;
+            } else {
+              forStack.pop();
+              pc++;
+            }
+            continue;
+          }
+
+          if (/^INPUT\s+(?:"([^"]*)"\s*,\s*)?([A-Z][A-Z0-9_]*)$/i.test(body)) {
+            const m = body.match(/^INPUT\s+(?:"([^"]*)"\s*,\s*)?([A-Z][A-Z0-9_]*)$/i);
+            const promptText = m[1] !== undefined ? m[1] : "? ";
+            const varName = m[2].toUpperCase();
+            const ans = window.prompt(promptText, "");
+            if (ans === null) {
+              printLine("--- 中断されました ---");
+              return;
+            }
+            vars[varName] = ans.trim() !== "" && !Number.isNaN(Number(ans)) ? Number(ans) : ans;
+            pc++;
+            continue;
+          }
+
+          if (/^PRINT(?:\s+(.*))?$/i.test(body)) {
+            const m = body.match(/^PRINT(?:\s+(.*))?$/i);
+            const argStr = (m[1] || "").trim();
+            if (!argStr) {
+              printLine("");
+            } else {
+              const parts = splitPrintItems(argStr);
+              let out = "";
+              for (const p of parts) {
+                if (!p.value.trim()) continue;
+                const val = evalExpr(p.value, vars);
+                out += String(val);
+                if (p.sep === ",") out += "\t";
+              }
+              printLine(out);
+            }
+            pc++;
+            continue;
+          }
+
+          if (/^(?:LET\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.+)$/i.test(body)) {
+            const m = body.match(/^(?:LET\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.+)$/i);
+            const varName = m[1].toUpperCase();
+            vars[varName] = evalExpr(m[2], vars);
+            pc++;
+            continue;
+          }
+
+          printLine(`行 ${num} エラー: 未対応の命令「${body}」`);
+          return;
+        }
+        printLine("--- PROGRAM END ---");
+      } catch (err) {
+        printLine(`行 ${program[pc]?.num ?? "?"} 実行エラー: ${err.message}`);
+      }
+    }
+  </script>
+</body>
+</html>
